@@ -1,0 +1,28 @@
+name: Sync Discord Game Announcements to PokeCatch
+
+on:
+  schedule:
+    # 每 5 分钟自动检查一次私有服务器里的公告频道（由工坊服务端自动记游标，无需写回仓库）
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Sync Discord announcements and translate to Chinese
+        env:
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          DISCORD_CHANNEL_IDS: ${{ secrets.DISCORD_CHANNEL_IDS }}
+          WORKSHOP_ENDPOINT: ${{ secrets.WORKSHOP_ENDPOINT }}
+          WORKSHOP_INGEST_TOKEN: ${{ secrets.WORKSHOP_INGEST_TOKEN }}
+          LLM_API_BASE: ${{ secrets.LLM_API_BASE }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_MODEL: ${{ secrets.LLM_MODEL }}
+          BACKFILL_LIMIT: '3'
+        run: node workshop/tools/discord-announcements-relay/relay.mjs --once
