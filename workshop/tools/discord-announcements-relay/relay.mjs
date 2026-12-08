@@ -97,7 +97,22 @@ export function formatDiscordMessage(msg) {
   };
 }
 
-export function buildTranslationMessages(rawText, { channelName = '', gameName = "Poke'Catch / 宝可梦网页游戏" } = {}) {
+export function inferTopic(channelName, rawText = '') {
+  const ch = String(channelName || '').trim();
+  if (/status|状态|维护|停服|故障|outage/i.test(ch)) return 'status';
+  if (/news|新闻|活动|event|announcements?|公告/i.test(ch)) return 'news';
+  if (/changelog|更新日志|更新|patch|updates?/i.test(ch)) return 'changelog';
+  if (/\bv\d+\.\d+/i.test(String(rawText || ''))) return 'changelog';
+  return 'news';
+}
+
+export function buildTranslationMessages(rawText, { channelName = '', topic = '', gameName = "Poke'Catch / 宝可梦网页游戏" } = {}) {
+  const effectiveTopic = topic || inferTopic(channelName, rawText);
+  const topicHint = effectiveTopic === 'status'
+    ? '6. 本条属于「服务器状态」通知：请用极简清晰的标题直接说明状态（如「游戏服务器维护中」「游戏服务器出现波动」「游戏服务器已恢复正常」），tags 优先包含「维护」或「服务器状态」。'
+    : effectiveTopic === 'news'
+      ? '6. 本条属于「官方新闻」通知：突出活动时间、玩法亮点或核心预告，tags 优先从「活动」「重要通知」中选择。'
+      : '6. 本条属于「更新日志」通知：突出版本号与关键新增/修复内容，tags 优先从「版本更新」「问题修复」「平衡调整」中选择。';
   const system = [
     `你是 ${gameName} 玩家社区的专业中文公告翻译与编辑。`,
     '请将收到的 Discord 英文（或法语/多语）游戏公告整理为结构化中文 JSON，严格只输出一个 JSON 对象，不要附加 Markdown 代码块或多余解释。',
@@ -111,10 +126,11 @@ export function buildTranslationMessages(rawText, { channelName = '', gameName =
     '}',
     '要求：',
     '1. highlights 提取 2-5 条最重要信息（每条不超过 80 字）。',
-    '2. tags 从以下常用标签中选 1-2 个：版本更新、活动、维护、平衡调整、问题修复、重要通知。',
+    '2. tags 从以下常用标签中选 1-2 个：版本更新、活动、维护、服务器状态、平衡调整、问题修复、重要通知。',
     '3. 常用游戏内译名参考：Mega Stone=超级石、Opal=蛋白石、Horde=宝可梦群、Game Corner=游戏城、Coin Pusher=推币机、Day Care=培育屋、Underground=地下通道、Battle Tower=对战塔、Rank up=提升等阶。',
     '4. 忽略原文末尾的赞赏/捐助链接（如 Support the developer、ko-fi、stripe 等）。',
-    '5. 如果原文已经是中文，则优化提炼 title、summary、highlights，body 保留清晰中文正文。'
+    '5. 如果原文已经是中文，则优化提炼 title、summary、highlights，body 保留清晰中文正文。',
+    topicHint
   ].join('\n');
 
   const user = (channelName ? `来源频道：#${channelName}\n\n` : '') + '公告原文：\n' + rawText.slice(0, 10000);
@@ -183,6 +199,7 @@ export async function translateAnnouncement(rawText, llmConfig = {}, fetcher = g
       temperature: 0.2,
       messages: buildTranslationMessages(rawText, {
         channelName: llmConfig.channelName || '',
+        topic: llmConfig.topic || '',
         gameName: llmConfig.gameName || "Poke'Catch / 宝可梦网页游戏"
       })
     })
@@ -282,6 +299,7 @@ export async function syncOnce(cfg, { fetcher = globalThis.fetch, logger = conso
         continue;
       }
 
+      const topic = inferTopic(channelName, extracted.rawText);
       let translated;
       try {
         translated = await translateAnnouncement(extracted.rawText, {
@@ -289,6 +307,7 @@ export async function syncOnce(cfg, { fetcher = globalThis.fetch, logger = conso
           apiKey: cfg.llmApiKey,
           model: cfg.llmModel,
           channelName,
+          topic,
           gameName: cfg.gameName
         }, fetcher);
       } catch (e) {
@@ -304,6 +323,7 @@ export async function syncOnce(cfg, { fetcher = globalThis.fetch, logger = conso
       const payload = {
         externalId: `discord:${ch.id}:${msg.id}`,
         category: 'game',
+        topic,
         ...(verMatch ? { version: verMatch[1] } : {}),
         title: translated.title,
         summary: translated.summary,
